@@ -25,9 +25,11 @@ const nextConfig: NextConfig = {
     ],
   },
   experimental: {
-    turbopackPluginRuntimeStrategy: 'forceWorkerThreads',
+    // Required on Node.js 26 to prevent Turbopack CSS loader crash.
+    // Safe to leave on; has no effect on Vercel (Node 18/20).
+    turbopackPluginRuntimeStrategy: 'forceWorkerThreads' as never,
     serverActions: {
-      allowedOrigins: ['localhost:3000'],
+      allowedOrigins: ['localhost:3000', '*.vercel.app'],
     },
   },
 }
