@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600">
+  <rect width="800" height="600" fill="#FEF3C7"/>
+  <circle cx="660" cy="110" r="130" fill="#D8F36A" opacity="0.35"/>
+  <circle cx="130" cy="490" r="110" fill="#B45309" opacity="0.12"/>
+  <rect x="140" y="95" width="520" height="410" rx="36" fill="#FFFFFF" stroke="#B45309" stroke-opacity="0.18" stroke-width="3"/>
+  <text x="400" y="270" font-size="135" text-anchor="middle" dominant-baseline="middle">📋</text>
+  <rect x="260" y="370" width="280" height="36" rx="18" fill="#D8F36A" opacity="0.9"/>
+  <text x="400" y="394" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="700" fill="#252A36" text-anchor="middle">Study Supplies</text>
+  <text x="400" y="452" font-family="system-ui, -apple-system, sans-serif" font-size="26" font-weight="700" fill="#252A36" text-anchor="middle">Clipboard &amp; Ruler Kit</text>
+</svg>

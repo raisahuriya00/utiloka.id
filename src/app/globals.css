@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+:root {
+  --electric-blue: #3049C7;
+  --lime-pop: #D8F36A;
+  --warm-cream: #F7F1E7;
+  --coral: #F08062;
+  --butter-yellow: #F2C75C;
+  --ink: #252A36;
+}
+
+@theme {
+  --color-blue-brand: #3049C7;
+  --color-lime: #D8F36A;
+  --color-cream: #F7F1E7;
+  --color-coral: #F08062;
+  --color-butter: #F2C75C;
+  --color-ink: #252A36;
+
+  --font-heading: 'Space Grotesk', sans-serif;
+  --font-body: 'DM Sans', sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: 'DM Sans', sans-serif;
+  background-color: #F7F1E7;
+  color: #252A36;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: 'Space Grotesk', sans-serif;
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #F7F1E7;
+}
+::-webkit-scrollbar-thumb {
+  background: #3049C7;
+  border-radius: 3px;
+}
+
+/* Focus states */
+*:focus-visible {
+  outline: 2px solid #3049C7;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Badge variants */
+.badge-borrow {
+  background: #D8F36A;
+  color: #252A36;
+}
+.badge-rent {
+  background: #3049C7;
+  color: #fff;
+}
+.badge-buy {
+  background: #F08062;
+  color: #fff;
+}
+
+/* Card hover */
+.listing-card:hover {
+  transform: translateY(-2px);
+}
+.listing-card {
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
