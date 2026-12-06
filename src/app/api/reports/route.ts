@@ -1,9 +1,10 @@
 // src/app/api/reports/route.ts
 import { NextRequest, NextResponse } from 'next/server'
-import { isSupabaseConfigured } from '@/lib/supabase/config'
+import { isServerlessMissingSupabase, isSupabaseConfigured, serverlessDbUnavailableResponse } from '@/lib/supabase/config'
 import { createRouteSupabase } from '@/lib/supabase/auth-helpers'
 import { ensureUserProfile, hydrateProfilesMap, isValidUuid } from '@/lib/supabase/queries'
 import { createDevReport, getDevReports, getDevUser } from '@/lib/dev-store'
+import { logSubmissionDiag } from '@/lib/diag-log'
 import type { Report, ReportCategory, ReportTargetType } from '@/lib/types'
 
 const VALID_CATEGORIES = new Set<ReportCategory>([
@@ -46,6 +47,11 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  if (isServerlessMissingSupabase()) {
+    logSubmissionDiag({ feature: 'SUBMIT_REPORT', result: 'error', error: 'SUPABASE_NOT_CONFIGURED on Vercel' })
+    return serverlessDbUnavailableResponse()
+  }
+
   const body = await request.json()
   const {
     target_type,
@@ -77,7 +83,17 @@ export async function POST(request: NextRequest) {
       reason: String(reason).trim(),
       evidence_urls,
     })
-    if (result.error) return NextResponse.json({ error: result.error }, { status: 400 })
+    if (result.error) {
+      logSubmissionDiag({ feature: 'SUBMIT_REPORT', userId: devUser.id, result: 'error', error: result.error })
+      return NextResponse.json({ error: result.error }, { status: 400 })
+    }
+    logSubmissionDiag({
+      feature: 'SUBMIT_REPORT',
+      userId: devUser.id,
+      result: 'ok',
+      recordId: result.data?.id,
+      redirectTo: '/disputes',
+    })
     return NextResponse.json({ data: result.data }, { status: 201 })
   }
 
@@ -116,7 +132,18 @@ export async function POST(request: NextRequest) {
     .select()
     .single()
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) {
+    logSubmissionDiag({ feature: 'SUBMIT_REPORT', userId: user.id, result: 'error', error })
+    return NextResponse.json({ error: error.message }, { status: 500 })
+  }
+
+  logSubmissionDiag({
+    feature: 'SUBMIT_REPORT',
+    userId: user.id,
+    result: 'ok',
+    recordId: data?.id,
+    redirectTo: '/disputes',
+  })
 
   if (resolvedTxId) {
     const { data: tx } = await supabase

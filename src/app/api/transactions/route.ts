@@ -1,9 +1,10 @@
 // src/app/api/transactions/route.ts
 import { NextRequest, NextResponse } from 'next/server'
-import { isSupabaseConfigured } from '@/lib/supabase/config'
+import { isServerlessMissingSupabase, isSupabaseConfigured, serverlessDbUnavailableResponse } from '@/lib/supabase/config'
 import { createRouteSupabase } from '@/lib/supabase/auth-helpers'
 import { ensureUserProfile, hydrateProfilesMap, isValidUuid } from '@/lib/supabase/queries'
 import { createDevTransaction, getDevTransactionsForUser, getDevUser } from '@/lib/dev-store'
+import { logSubmissionDiag } from '@/lib/diag-log'
 import {
   buildAgreementSnapshot,
   computeOfferTotalAmount,
@@ -53,6 +54,11 @@ export async function GET(_request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  if (isServerlessMissingSupabase()) {
+    logSubmissionDiag({ feature: 'SUBMIT_REQUEST', result: 'error', error: 'SUPABASE_NOT_CONFIGURED on Vercel' })
+    return serverlessDbUnavailableResponse()
+  }
+
   const body = await request.json()
   const {
     offer_id,
@@ -86,8 +92,16 @@ export async function POST(request: NextRequest) {
       handover_time,
     })
     if (result.error) {
+      logSubmissionDiag({ feature: 'SUBMIT_REQUEST', userId: devUser.id, result: 'error', error: result.error })
       return NextResponse.json({ error: result.error }, { status: result.statusCode || 400 })
     }
+    logSubmissionDiag({
+      feature: 'SUBMIT_REQUEST',
+      userId: devUser.id,
+      result: 'ok',
+      recordId: result.data?.id,
+      redirectTo: `/transactions/${result.data?.id}`,
+    })
     return NextResponse.json({ data: result.data }, { status: 201 })
   }
 
@@ -188,6 +202,7 @@ export async function POST(request: NextRequest) {
     .single()
 
   if (txError || !transaction) {
+    logSubmissionDiag({ feature: 'SUBMIT_REQUEST', userId: user.id, result: 'error', error: txError })
     return NextResponse.json({ error: txError?.message || 'Failed to create transaction' }, { status: 500 })
   }
 
@@ -254,5 +269,12 @@ export async function POST(request: NextRequest) {
     link: `/transactions/${transaction.id}`,
   })
 
+  logSubmissionDiag({
+    feature: 'SUBMIT_REQUEST',
+    userId: user.id,
+    result: 'ok',
+    recordId: transaction.id,
+    redirectTo: `/transactions/${transaction.id}`,
+  })
   return NextResponse.json({ data: transaction }, { status: 201 })
 }

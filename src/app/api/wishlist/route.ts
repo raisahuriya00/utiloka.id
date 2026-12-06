@@ -1,9 +1,10 @@
 // src/app/api/wishlist/route.ts
 import { NextRequest, NextResponse } from 'next/server'
-import { isSupabaseConfigured } from '@/lib/supabase/config'
+import { isServerlessMissingSupabase, isSupabaseConfigured, serverlessDbUnavailableResponse } from '@/lib/supabase/config'
 import { createRouteSupabase } from '@/lib/supabase/auth-helpers'
 import { ensureUserProfile, hydrateProfilesMap, isValidUuid } from '@/lib/supabase/queries'
 import { getDevUser, getDevWishlist, toggleDevWishlist } from '@/lib/dev-store'
+import { logSubmissionDiag } from '@/lib/diag-log'
 import type { Listing } from '@/lib/types'
 
 export async function GET(_request: NextRequest) {
@@ -53,6 +54,11 @@ export async function GET(_request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  if (isServerlessMissingSupabase()) {
+    logSubmissionDiag({ feature: 'WISHLIST_ADD', result: 'error', error: 'SUPABASE_NOT_CONFIGURED on Vercel' })
+    return serverlessDbUnavailableResponse()
+  }
+
   const { listing_id } = await request.json()
   if (!listing_id) return NextResponse.json({ error: 'listing_id required' }, { status: 400 })
 
@@ -60,6 +66,7 @@ export async function POST(request: NextRequest) {
     const devUser = await getDevUser()
     if (!devUser) return NextResponse.json({ error: 'Unauthorized. Please sign in first.' }, { status: 401 })
     toggleDevWishlist(devUser.id, listing_id, true)
+    logSubmissionDiag({ feature: 'WISHLIST_ADD', userId: devUser.id, result: 'ok', recordId: listing_id })
     return NextResponse.json({ data: { user_id: devUser.id, listing_id } }, { status: 201 })
   }
 
@@ -91,6 +98,10 @@ export async function POST(request: NextRequest) {
     .select()
     .single()
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) {
+    logSubmissionDiag({ feature: 'WISHLIST_ADD', userId: user.id, result: 'error', recordId: listing_id, error })
+    return NextResponse.json({ error: error.message }, { status: 500 })
+  }
+  logSubmissionDiag({ feature: 'WISHLIST_ADD', userId: user.id, result: 'ok', recordId: listing_id })
   return NextResponse.json({ data }, { status: 201 })
 }

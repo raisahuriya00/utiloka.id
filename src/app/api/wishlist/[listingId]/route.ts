@@ -1,9 +1,10 @@
 // src/app/api/wishlist/[listingId]/route.ts
 import { NextRequest, NextResponse } from 'next/server'
-import { isSupabaseConfigured } from '@/lib/supabase/config'
+import { isServerlessMissingSupabase, isSupabaseConfigured, serverlessDbUnavailableResponse } from '@/lib/supabase/config'
 import { createRouteSupabase } from '@/lib/supabase/auth-helpers'
 import { isValidUuid } from '@/lib/supabase/queries'
 import { getDevUser, isDevWishlisted, toggleDevWishlist } from '@/lib/dev-store'
+import { logSubmissionDiag } from '@/lib/diag-log'
 
 export async function GET(
   _request: NextRequest,
@@ -38,6 +39,11 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ listingId: string }> }
 ) {
+  if (isServerlessMissingSupabase()) {
+    logSubmissionDiag({ feature: 'WISHLIST_REMOVE', result: 'error', error: 'SUPABASE_NOT_CONFIGURED on Vercel' })
+    return serverlessDbUnavailableResponse()
+  }
+
   const { listingId } = await params
 
   if (!isSupabaseConfigured()) {
