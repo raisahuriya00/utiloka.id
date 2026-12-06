@@ -11,20 +11,21 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant = 'primary', size = 'md', loading, children, disabled, ...props }, ref) => {
-    const base = 'inline-flex items-center justify-center font-semibold rounded-xl transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-brand disabled:opacity-60 disabled:cursor-not-allowed'
+    const base =
+      'inline-flex items-center justify-center font-semibold rounded-lg transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3049C7] disabled:opacity-55 disabled:cursor-not-allowed cursor-pointer'
 
     const variants = {
-      primary: 'bg-[#3049C7] text-white hover:bg-[#2438a8] shadow-sm active:scale-95',
-      secondary: 'bg-[#D8F36A] text-[#252A36] hover:bg-[#c5e050] shadow-sm active:scale-95',
-      outline: 'border-2 border-[#3049C7] text-[#3049C7] hover:bg-[#3049C7] hover:text-white active:scale-95',
-      ghost: 'text-[#252A36] hover:bg-[#252A36]/10 active:scale-95',
-      danger: 'bg-red-500 text-white hover:bg-red-600 shadow-sm active:scale-95',
+      primary: 'bg-[#3049C7] text-white hover:bg-[#2439A6]',
+      secondary: 'bg-[#D8F36A] text-[#252A36] hover:bg-[#CBE857]',
+      outline: 'border border-[#D5CCBC] bg-white text-[#252A36] hover:border-[#3049C7] hover:text-[#3049C7]',
+      ghost: 'text-[#252A36] hover:bg-[#EAE3D5]',
+      danger: 'bg-[#D94E34] text-white hover:bg-[#BF3F27]',
     }
 
     const sizes = {
-      sm: 'text-sm px-3 py-1.5 gap-1.5',
+      sm: 'text-xs px-3 py-1.5 gap-1.5',
       md: 'text-sm px-4 py-2 gap-2',
-      lg: 'text-base px-6 py-3 gap-2',
+      lg: 'text-sm px-5 py-2.5 gap-2',
     }
 
     return (

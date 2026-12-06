@@ -6,9 +6,10 @@ import { createClient } from '@/lib/supabase/server'
 import { isSupabaseConfigured } from '@/lib/supabase/config'
 import { getDevTransactionsForUser, getDevUser } from '@/lib/dev-store'
 import { Card } from '@/components/ui/Card'
-import { STATUS_LABELS, STATUS_COLORS, formatDate } from '@/lib/utils'
+import { TransactionTypeBadge } from '@/components/ui/Badge'
+import { STATUS_LABELS, STATUS_COLORS, HANDOVER_METHOD_LABELS, formatDate, isTransactionOverdue } from '@/lib/utils'
 import { FileText, ChevronRight } from 'lucide-react'
-import type { TransactionStatus } from '@/lib/types'
+import type { HandoverMethod, TransactionStatus, TransactionType } from '@/lib/types'
 
 export const dynamic = 'force-dynamic'
 
@@ -29,7 +30,7 @@ export default async function TransactionsPage() {
         listing_offers(
           id, type, price, price_unit,
           listings(id, title, general_location,
-            listing_images(image_url, sort_order)
+            listing_images(image_url, media_type, sort_order)
           )
         ),
         requester:profiles!transactions_requester_id_fkey(user_id, display_name, avatar_url),
@@ -45,84 +46,119 @@ export default async function TransactionsPage() {
     transactions = getDevTransactionsForUser(devUser.id)
   }
 
-  const user = { id: userId }
-
-  const myRequests = (transactions || []).filter((t: any) => t.requester_id === user.id)
-  const myListingsRequests = (transactions || []).filter((t: any) => t.owner_id === user.id)
+  const myRequests = transactions.filter((t) => t.requester_id === userId)
+  const myListingsRequests = transactions.filter((t) => t.owner_id === userId)
 
   const TransactionRow = ({ tx }: { tx: any }) => {
     const offer = tx.listing_offers
     const listing = offer?.listings
-    const image = listing?.listing_images?.sort((a: any, b: any) => a.sort_order - b.sort_order)?.[0]
-    const isOwner = tx.owner_id === user!.id
+    const image = listing?.listing_images
+      ?.filter((m: any) => m.media_type !== 'video')
+      ?.sort((a: any, b: any) => a.sort_order - b.sort_order)?.[0]
+    const isOwner = tx.owner_id === userId
     const counterparty = isOwner ? tx.requester : tx.owner
+    const status = (tx.status === 'ACTIVE' && isTransactionOverdue(tx) ? 'OVERDUE' : tx.status) as TransactionStatus
 
     return (
-      <Link href={`/transactions/${tx.id}`}>
+      <Link href={`/transactions/${tx.id}`} className="block">
         <Card padding="sm" className="flex items-center gap-4 hover:border-[#3049C7] transition-colors cursor-pointer group">
-          <div className="relative w-12 h-12 rounded-xl overflow-hidden shrink-0 bg-gray-100">
+          <div className="relative w-14 h-14 rounded-lg overflow-hidden shrink-0 bg-[#EFE9DE] border border-[#E5DDD0]">
             {image ? (
-              <Image src={image.image_url} alt={listing?.title || ''} fill unoptimized={image.image_url.startsWith('data:') || image.image_url.endsWith('.svg')} className="object-cover" />
+              <Image
+                src={image.image_url}
+                alt={listing?.title || ''}
+                fill
+                unoptimized={
+                  image.image_url.startsWith('data:') ||
+                  image.image_url.startsWith('/api/storage/file')
+                }
+                className="object-cover"
+              />
             ) : (
-              <div className="w-full h-full flex items-center justify-center text-xl">📦</div>
+              <div className="w-full h-full flex items-center justify-center text-[10px] text-[#7A7E89]">No photo</div>
             )}
           </div>
 
           <div className="flex-1 min-w-0">
-            <p className="font-semibold text-sm text-[#252A36] truncate">{listing?.title || 'Unknown Item'}</p>
-            <div className="flex items-center gap-2 mt-1">
-              <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${STATUS_COLORS[tx.status as TransactionStatus]}`}>
-                {STATUS_LABELS[tx.status as TransactionStatus]}
+            <p className="font-heading font-semibold text-sm text-[#252A36] truncate group-hover:text-[#3049C7]">
+              {listing?.title || 'Unknown Item'}
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5 mt-1">
+              {offer?.type && <TransactionTypeBadge type={offer.type as TransactionType} />}
+              <span className={`text-[11px] px-2 py-0.5 rounded font-semibold ${STATUS_COLORS[status]}`}>
+                {STATUS_LABELS[status]}
               </span>
-              <span className="text-xs text-gray-400">{offer?.type}</span>
+              {tx.handover_method && (
+                <span className="text-[11px] text-[#5E6472]">
+                  {HANDOVER_METHOD_LABELS[tx.handover_method as HandoverMethod]}
+                </span>
+              )}
             </div>
-            <p className="text-xs text-gray-400 mt-0.5">
-              {isOwner ? `From: ${counterparty?.display_name}` : `Owner: ${counterparty?.display_name}`}
-              {tx.start_date && ` · ${formatDate(tx.start_date)}`}
+            <p className="text-xs text-[#7A7E89] mt-1">
+              {isOwner ? `From: ${counterparty?.display_name || 'Student'}` : `Owner: ${counterparty?.display_name || 'Student'}`}
+              {tx.start_date && ` · ${formatDate(tx.start_date)} → ${formatDate(tx.end_date)}`}
             </p>
           </div>
 
-          <ChevronRight className="h-4 w-4 text-gray-300 group-hover:text-[#3049C7] transition-colors shrink-0" />
+          <ChevronRight className="h-4 w-4 text-[#ACA393] group-hover:text-[#3049C7] transition-colors shrink-0" />
         </Card>
       </Link>
     )
   }
 
   const EmptyState = ({ label }: { label: string }) => (
-    <div className="text-center py-16 bg-white rounded-2xl border border-dashed border-gray-200">
-      <FileText className="h-12 w-12 mx-auto text-gray-300 mb-4" />
-      <p className="font-heading font-semibold text-gray-700 mb-2">No {label} yet</p>
-      <p className="text-sm text-gray-500">
-        {label === 'requests' ? 'Browse listings and submit your first request.' : 'Your listing requests will appear here.'}
+    <div className="text-center py-14 bg-white rounded-xl border border-dashed border-[#D8D0C2]">
+      <FileText className="h-9 w-9 mx-auto text-[#B5AEA0] mb-3" />
+      <p className="font-heading font-semibold text-[#252A36] mb-1">No {label} yet</p>
+      <p className="text-xs text-[#5E6472]">
+        {label === 'requests' ? 'Browse listings and submit your first request.' : 'Incoming requests for your items appear here.'}
       </p>
     </div>
   )
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8">
-      <h1 className="font-heading font-bold text-2xl text-[#252A36] mb-8">Transactions</h1>
+      <div className="mb-8 pb-5 border-b border-[#E5DDD0] flex items-center justify-between">
+        <div>
+          <h1 className="font-heading font-bold text-2xl text-[#252A36]">Transactions</h1>
+          <p className="text-sm text-[#5E6472] mt-1">
+            Track agreements, payment proofs, handover media, and returns.
+          </p>
+        </div>
+        <Link href="/disputes" className="text-xs font-semibold text-[#3049C7] hover:underline">
+          Dispute Center →
+        </Link>
+      </div>
 
       <div className="space-y-10">
         <section>
-          <h2 className="font-heading font-semibold text-lg text-[#252A36] mb-4 flex items-center gap-2">
+          <h2 className="font-heading font-semibold text-base text-[#252A36] mb-3 flex items-center gap-2">
             My Requests
-            <span className="text-sm font-normal text-gray-400">({myRequests.length})</span>
+            <span className="text-xs font-normal text-[#7A7E89]">({myRequests.length})</span>
           </h2>
-          {myRequests.length === 0 ? <EmptyState label="requests" /> : (
+          {myRequests.length === 0 ? (
+            <EmptyState label="requests" />
+          ) : (
             <div className="space-y-3">
-              {myRequests.map((tx: any) => <TransactionRow key={tx.id} tx={tx} />)}
+              {myRequests.map((tx: any) => (
+                <TransactionRow key={tx.id} tx={tx} />
+              ))}
             </div>
           )}
         </section>
 
         <section>
-          <h2 className="font-heading font-semibold text-lg text-[#252A36] mb-4 flex items-center gap-2">
+          <h2 className="font-heading font-semibold text-base text-[#252A36] mb-3 flex items-center gap-2">
             Requests for My Listings
-            <span className="text-sm font-normal text-gray-400">({myListingsRequests.length})</span>
+            <span className="text-xs font-normal text-[#7A7E89]">({myListingsRequests.length})</span>
           </h2>
-          {myListingsRequests.length === 0 ? <EmptyState label="listing requests" /> : (
+          {myListingsRequests.length === 0 ? (
+            <EmptyState label="listing requests" />
+          ) : (
             <div className="space-y-3">
-              {myListingsRequests.map((tx: any) => <TransactionRow key={tx.id} tx={tx} />)}
+              {myListingsRequests.map((tx: any) => (
+                <TransactionRow key={tx.id} tx={tx} />
+              ))}
             </div>
           )}
         </section>

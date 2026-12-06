@@ -2,7 +2,6 @@
 // src/components/listings/WishlistButton.tsx
 import { Heart } from 'lucide-react'
 import { useState, useEffect } from 'react'
-import { createClient } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
 
 interface WishlistButtonProps {
@@ -12,50 +11,67 @@ interface WishlistButtonProps {
 
 export default function WishlistButton({ listingId, size = 'sm' }: WishlistButtonProps) {
   const [isSaved, setIsSaved] = useState(false)
+  const [authenticated, setAuthenticated] = useState(false)
   const [loading, setLoading] = useState(false)
-  const [userId, setUserId] = useState<string | null>(null)
-  const supabase = createClient()
 
   useEffect(() => {
+    let active = true
     const checkWishlist = async () => {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return
-      setUserId(user.id)
-
-      const { data } = await supabase
-        .from('wishlist')
-        .select('listing_id')
-        .eq('user_id', user.id)
-        .eq('listing_id', listingId)
-        .single()
-      setIsSaved(!!data)
+      try {
+        const res = await fetch(`/api/wishlist/${encodeURIComponent(listingId)}`)
+        if (!res.ok) return
+        const json = await res.json()
+        if (active) {
+          setAuthenticated(Boolean(json.authenticated))
+          setIsSaved(Boolean(json.saved))
+        }
+      } catch {
+        // ignore
+      }
     }
     checkWishlist()
+    return () => {
+      active = false
+    }
   }, [listingId])
 
   const toggle = async (e: React.MouseEvent) => {
     e.preventDefault()
-    if (!userId) {
-      window.location.href = '/login'
+    e.stopPropagation()
+
+    if (!authenticated) {
+      window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname)}`
       return
     }
+
     setLoading(true)
-    if (isSaved) {
-      await supabase.from('wishlist').delete().eq('user_id', userId).eq('listing_id', listingId)
-      setIsSaved(false)
-    } else {
-      await supabase.from('wishlist').insert({ user_id: userId, listing_id: listingId })
-      setIsSaved(true)
+    try {
+      if (isSaved) {
+        const res = await fetch(`/api/wishlist/${encodeURIComponent(listingId)}`, {
+          method: 'DELETE',
+        })
+        if (res.ok) setIsSaved(false)
+      } else {
+        const res = await fetch('/api/wishlist', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ listing_id: listingId }),
+        })
+        if (res.ok) setIsSaved(true)
+      }
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
   }
 
   return (
     <button
+      type="button"
       onClick={toggle}
       disabled={loading}
+      aria-label={isSaved ? 'Remove from wishlist' : 'Save to wishlist'}
       className={cn(
-        'rounded-full bg-white/90 backdrop-blur-sm shadow-sm border border-white/50 transition-all hover:scale-110 active:scale-95',
+        'rounded-lg bg-white/90 border border-[#E5DDD0] transition-colors hover:border-[#252A36]',
         size === 'sm' ? 'p-1.5' : 'p-2',
         loading && 'opacity-50 cursor-not-allowed'
       )}
@@ -64,8 +80,8 @@ export default function WishlistButton({ listingId, size = 'sm' }: WishlistButto
       <Heart
         className={cn(
           'transition-colors',
-          size === 'sm' ? 'h-4 w-4' : 'h-5 w-5',
-          isSaved ? 'fill-red-500 text-red-500' : 'text-gray-500'
+          size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4',
+          isSaved ? 'fill-[#F08062] text-[#F08062]' : 'text-[#5E6472]'
         )}
       />
     </button>

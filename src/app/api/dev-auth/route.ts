@@ -19,9 +19,12 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => ({}))
   const user: DevUser = {
     id: body.id || 'dev-student-1',
-    email: body.email || 'student@campus.ac.id',
+    email: body.email || 'alex.mahasiswa@ui.ac.id',
     display_name: body.display_name || 'Alex Mahasiswa',
     campus: body.campus || 'UI Depok',
+    role: body.role === 'admin' ? 'admin' : 'user',
+    email_verified: true,
+    phone_verified: Boolean(body.phone_verified),
   }
 
   const res = NextResponse.json({ user })

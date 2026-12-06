@@ -1,41 +1,124 @@
 // src/app/api/reports/route.ts
 import { NextRequest, NextResponse } from 'next/server'
-import { createServerClient } from '@supabase/ssr'
-import { cookies } from 'next/headers'
+import { isSupabaseConfigured } from '@/lib/supabase/config'
+import { createRouteSupabase } from '@/lib/supabase/auth-helpers'
+import { createDevReport, getDevReports, getDevUser } from '@/lib/dev-store'
+import type { ReportCategory, ReportTargetType } from '@/lib/types'
 
-async function getSupabase() {
-  const cookieStore = await cookies()
-  return createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll: () => cookieStore.getAll(),
-        setAll: (cs) => cs.forEach(({ name, value, options }) => cookieStore.set(name, value, options)),
-      },
-    }
-  )
-}
+const VALID_CATEGORIES = new Set<ReportCategory>([
+  'ITEM_MISMATCH',
+  'ITEM_DAMAGED',
+  'NOT_DELIVERED',
+  'NOT_RETURNED',
+  'NO_HANDOVER',
+  'PAYMENT_ISSUE',
+  'SUSPECTED_FRAUD',
+  'OTHER',
+])
 
-export async function POST(request: NextRequest) {
-  const supabase = await getSupabase()
+export async function GET() {
+  if (!isSupabaseConfigured()) {
+    const devUser = await getDevUser()
+    if (!devUser) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    return NextResponse.json({ data: getDevReports(devUser.id, devUser.role === 'admin') })
+  }
+
+  const supabase = await createRouteSupabase()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const { target_type, target_id, reason } = await request.json()
+  const { data, error } = await supabase
+    .from('reports')
+    .select('*, reporter:profiles!reports_reporter_id_fkey(user_id, display_name)')
+    .order('created_at', { ascending: false })
+
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  return NextResponse.json({ data: data || [] })
+}
+
+export async function POST(request: NextRequest) {
+  const body = await request.json()
+  const {
+    target_type,
+    target_id,
+    transaction_id,
+    category = 'OTHER',
+    reason,
+    evidence_urls = [],
+  } = body
+
   if (!target_type || !target_id || !reason) {
     return NextResponse.json({ error: 'target_type, target_id, and reason are required' }, { status: 400 })
   }
-  if (!['listing', 'user'].includes(target_type)) {
+  if (!['listing', 'user', 'transaction'].includes(target_type)) {
     return NextResponse.json({ error: 'Invalid target_type' }, { status: 400 })
   }
+  if (!VALID_CATEGORIES.has(category)) {
+    return NextResponse.json({ error: 'Invalid report category' }, { status: 400 })
+  }
+
+  if (!isSupabaseConfigured()) {
+    const devUser = await getDevUser()
+    if (!devUser) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    const result = createDevReport(devUser, {
+      target_type: target_type as ReportTargetType,
+      target_id,
+      transaction_id: transaction_id || (target_type === 'transaction' ? target_id : null),
+      category: category as ReportCategory,
+      reason: String(reason).trim(),
+      evidence_urls,
+    })
+    if (result.error) return NextResponse.json({ error: result.error }, { status: 400 })
+    return NextResponse.json({ data: result.data }, { status: 201 })
+  }
+
+  const supabase = await createRouteSupabase()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
+  const resolvedTxId = transaction_id || (target_type === 'transaction' ? target_id : null)
 
   const { data, error } = await supabase
     .from('reports')
-    .insert({ reporter_id: user.id, target_type, target_id, reason, status: 'OPEN' })
+    .insert({
+      reporter_id: user.id,
+      target_type,
+      target_id,
+      transaction_id: resolvedTxId,
+      category,
+      reason: String(reason).trim(),
+      evidence_urls,
+      status: 'OPEN',
+    })
     .select()
     .single()
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+
+  if (resolvedTxId) {
+    const { data: tx } = await supabase
+      .from('transactions')
+      .select('owner_id, requester_id, status')
+      .eq('id', resolvedTxId)
+      .single()
+
+    if (tx && !['COMPLETED', 'REJECTED', 'CANCELLED'].includes(tx.status)) {
+      await supabase.from('transactions').update({ status: 'DISPUTED' }).eq('id', resolvedTxId)
+      await supabase.from('transaction_events').insert({
+        transaction_id: resolvedTxId,
+        actor_id: user.id,
+        status: 'DISPUTED',
+        note: `Dispute opened (${category}): ${String(reason).trim()}`,
+      })
+      const otherParty = tx.owner_id === user.id ? tx.requester_id : tx.owner_id
+      await supabase.from('notifications').insert({
+        user_id: otherParty,
+        type: 'DISPUTE_OPENED',
+        message: 'A report/dispute was submitted on your transaction and is pending neutral review.',
+        link: `/transactions/${resolvedTxId}`,
+      })
+    }
+  }
+
   return NextResponse.json({ data }, { status: 201 })
 }

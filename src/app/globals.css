@@ -7,6 +7,7 @@
   --coral: #F08062;
   --butter-yellow: #F2C75C;
   --ink: #252A36;
+  --border-warm: #E5DDD0;
 }
 
 @theme {
@@ -38,6 +39,7 @@ body {
 
 h1, h2, h3, h4, h5, h6 {
   font-family: 'Space Grotesk', sans-serif;
+  letter-spacing: -0.015em;
 }
 
 /* Custom scrollbar */
@@ -48,8 +50,11 @@ h1, h2, h3, h4, h5, h6 {
   background: #F7F1E7;
 }
 ::-webkit-scrollbar-thumb {
-  background: #3049C7;
+  background: #C9C0B1;
   border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3049C7;
 }
 
 /* Focus states */
@@ -59,24 +64,25 @@ h1, h2, h3, h4, h5, h6 {
   border-radius: 4px;
 }
 
-/* Badge variants */
+/* Badge variants (clean, restrained labels) */
 .badge-borrow {
   background: #D8F36A;
   color: #252A36;
 }
 .badge-rent {
   background: #3049C7;
-  color: #fff;
+  color: #FFFFFF;
 }
 .badge-buy {
   background: #F08062;
-  color: #fff;
+  color: #FFFFFF;
 }
 
-/* Card hover */
+/* Restrained product card hover */
+.listing-card {
+  transition: transform 0.18s ease, border-color 0.18s ease;
+}
 .listing-card:hover {
   transform: translateY(-2px);
-}
-.listing-card {
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  border-color: #C7BFA9;
 }

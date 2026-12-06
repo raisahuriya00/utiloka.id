@@ -1,23 +1,8 @@
 // src/app/api/listings/route.ts
 import { NextRequest, NextResponse } from 'next/server'
-import { createServerClient } from '@supabase/ssr'
-import { cookies } from 'next/headers'
 import { isSupabaseConfigured } from '@/lib/supabase/config'
+import { createRouteSupabase } from '@/lib/supabase/auth-helpers'
 import { createDevListing, getAllCatalogListings, getDevUser } from '@/lib/dev-store'
-
-async function getSupabase() {
-  const cookieStore = await cookies()
-  return createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll: () => cookieStore.getAll(),
-        setAll: (cs) => cs.forEach(({ name, value, options }) => cookieStore.set(name, value, options)),
-      },
-    }
-  )
-}
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url)
@@ -42,15 +27,15 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ data: paged, total, page, pageSize })
   }
 
-  const supabase = await getSupabase()
+  const supabase = await createRouteSupabase()
   let query = supabase
     .from('listings')
     .select(`
       *,
-      profiles(user_id, display_name, avatar_url, campus, general_location),
+      profiles(user_id, display_name, avatar_url, campus, general_location, email_verified, phone_verified, completed_transactions_count),
       categories(id, name, slug),
-      listing_images(id, listing_id, image_url, sort_order),
-      listing_offers(id, listing_id, type, price, price_unit, deposit_amount, terms, is_active)
+      listing_images(id, listing_id, image_url, media_type, sort_order),
+      listing_offers(id, listing_id, type, price, price_unit, deposit_amount, availability_note, terms, is_active)
     `, { count: 'exact' })
     .eq('status', 'PUBLISHED')
     .order('created_at', { ascending: false })
@@ -70,7 +55,19 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   const body = await request.json()
-  const { title, description, category_id, category_slug, condition, general_location, offers, imageUrls } = body
+  const {
+    title,
+    description,
+    category_id,
+    category_slug,
+    condition,
+    damage_notes,
+    included_accessories,
+    general_location,
+    offers,
+    imageUrls,
+    media,
+  } = body
 
   if (!title || !description || !condition || !general_location) {
     return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
@@ -79,7 +76,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'At least one offer is required' }, { status: 400 })
   }
 
-  // Validate offers
   for (const offer of offers) {
     if (!['BORROW', 'RENT', 'BUY'].includes(offer.type)) {
       return NextResponse.json({ error: `Invalid offer type: ${offer.type}` }, { status: 400 })
@@ -92,6 +88,16 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  const normalizedMedia: Array<{ url: string; media_type: 'image' | 'video' }> =
+    Array.isArray(media) && media.length > 0
+      ? media.map((m: { url: string; media_type?: 'image' | 'video' }) => ({
+          url: m.url,
+          media_type: m.media_type === 'video' ? 'video' : 'image',
+        }))
+      : Array.isArray(imageUrls)
+        ? imageUrls.map((url: string) => ({ url, media_type: 'image' as const }))
+        : []
+
   if (!isSupabaseConfigured()) {
     const devUser = await getDevUser()
     if (!devUser) {
@@ -102,6 +108,8 @@ export async function POST(request: NextRequest) {
       description,
       category_slug,
       condition,
+      damage_notes: damage_notes || null,
+      included_accessories: included_accessories || null,
       general_location,
       offers: offers.map((o: any) => ({
         type: o.type,
@@ -111,16 +119,15 @@ export async function POST(request: NextRequest) {
         availability_note: o.availability_note || null,
         terms: o.terms || null,
       })),
-      imageUrls: imageUrls || [],
+      media: normalizedMedia,
     })
     return NextResponse.json({ data: listing }, { status: 201 })
   }
 
-  const supabase = await getSupabase()
+  const supabase = await createRouteSupabase()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  // Insert listing
   const { data: listing, error: listingError } = await supabase
     .from('listings')
     .insert({
@@ -129,6 +136,8 @@ export async function POST(request: NextRequest) {
       title,
       description,
       condition,
+      damage_notes: damage_notes || null,
+      included_accessories: included_accessories || null,
       general_location,
       status: 'PUBLISHED',
     })
@@ -137,7 +146,6 @@ export async function POST(request: NextRequest) {
 
   if (listingError) return NextResponse.json({ error: listingError.message }, { status: 500 })
 
-  // Insert offers
   const offersToInsert = offers.map((o: any) => ({
     listing_id: listing.id,
     type: o.type,
@@ -152,11 +160,11 @@ export async function POST(request: NextRequest) {
   const { error: offersError } = await supabase.from('listing_offers').insert(offersToInsert)
   if (offersError) return NextResponse.json({ error: offersError.message }, { status: 500 })
 
-  // Insert images
-  if (imageUrls && imageUrls.length > 0) {
-    const imgs = imageUrls.map((url: string, i: number) => ({
+  if (normalizedMedia.length > 0) {
+    const imgs = normalizedMedia.map((m, i) => ({
       listing_id: listing.id,
-      image_url: url,
+      image_url: m.url,
+      media_type: m.media_type,
       sort_order: i,
     }))
     await supabase.from('listing_images').insert(imgs)

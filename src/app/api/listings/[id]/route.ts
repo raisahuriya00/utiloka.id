@@ -1,23 +1,8 @@
 // src/app/api/listings/[id]/route.ts
 import { NextRequest, NextResponse } from 'next/server'
-import { createServerClient } from '@supabase/ssr'
-import { cookies } from 'next/headers'
 import { isSupabaseConfigured } from '@/lib/supabase/config'
+import { createRouteSupabase } from '@/lib/supabase/auth-helpers'
 import { deleteDevListing, getDevListingById, getDevUser, updateDevListing } from '@/lib/dev-store'
-
-async function getSupabase() {
-  const cookieStore = await cookies()
-  return createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll: () => cookieStore.getAll(),
-        setAll: (cs) => cs.forEach(({ name, value, options }) => cookieStore.set(name, value, options)),
-      },
-    }
-  )
-}
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -28,15 +13,14 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ data: item })
   }
 
-  const supabase = await getSupabase()
-
+  const supabase = await createRouteSupabase()
   const { data, error } = await supabase
     .from('listings')
     .select(`
       *,
-      profiles(user_id, display_name, avatar_url, bio, campus, general_location),
+      profiles(user_id, display_name, avatar_url, bio, campus, general_location, email_verified, phone_verified, completed_transactions_count, created_at),
       categories(id, name, slug, icon),
-      listing_images(id, listing_id, image_url, sort_order),
+      listing_images(id, listing_id, image_url, media_type, sort_order),
       listing_offers(id, listing_id, type, price, price_unit, deposit_amount, availability_note, terms, is_active)
     `)
     .eq('id', id)
@@ -56,25 +40,30 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
     const existing = getDevListingById(id)
     if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-    if (existing.owner_id !== devUser.id) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    if (existing.owner_id !== devUser.id && devUser.role !== 'admin') {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
 
-    const updated = updateDevListing(id, devUser.id, {
+    const updated = updateDevListing(id, existing.owner_id, {
       title: body.title,
       description: body.description,
       condition: body.condition,
+      damage_notes: body.damage_notes,
+      included_accessories: body.included_accessories,
       general_location: body.general_location,
       status: body.status,
       category_slug: body.category_slug,
+      media: body.media,
+      offers: body.offers,
     })
     if (!updated) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     return NextResponse.json({ data: updated })
   }
 
-  const supabase = await getSupabase()
+  const supabase = await createRouteSupabase()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  // Verify ownership
   const { data: listing } = await supabase.from('listings').select('owner_id').eq('id', id).single()
   if (!listing) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
@@ -85,7 +74,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 
-  const allowed = ['title', 'description', 'category_id', 'condition', 'general_location', 'status']
+  const allowed = ['title', 'description', 'category_id', 'condition', 'damage_notes', 'included_accessories', 'general_location', 'status']
   const updates: Record<string, unknown> = {}
   for (const key of allowed) {
     if (body[key] !== undefined) updates[key] = body[key]
@@ -93,6 +82,38 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
   const { data, error } = await supabase.from('listings').update(updates).eq('id', id).select().single()
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+
+  if (Array.isArray(body.media)) {
+    await supabase.from('listing_images').delete().eq('listing_id', id)
+    if (body.media.length > 0) {
+      await supabase.from('listing_images').insert(
+        body.media.map((m: { url: string; media_type?: 'image' | 'video' }, idx: number) => ({
+          listing_id: id,
+          image_url: m.url,
+          media_type: m.media_type === 'video' ? 'video' : 'image',
+          sort_order: idx,
+        }))
+      )
+    }
+  }
+
+  if (Array.isArray(body.offers) && body.offers.length > 0) {
+    // Soft-deactivate old offers that might be referenced by historical transactions, then insert active offers
+    await supabase.from('listing_offers').update({ is_active: false }).eq('listing_id', id)
+    await supabase.from('listing_offers').insert(
+      body.offers.map((o: any) => ({
+        listing_id: id,
+        type: o.type,
+        price: o.price || null,
+        price_unit: o.price_unit || null,
+        deposit_amount: o.deposit_amount || null,
+        availability_note: o.availability_note || null,
+        terms: o.terms || null,
+        is_active: true,
+      }))
+    )
+  }
+
   return NextResponse.json({ data })
 }
 
@@ -107,7 +128,7 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
     return NextResponse.json({ success: true })
   }
 
-  const supabase = await getSupabase()
+  const supabase = await createRouteSupabase()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
