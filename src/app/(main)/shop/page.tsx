@@ -2,6 +2,7 @@
 import { Suspense } from 'react'
 import { createClient } from '@/lib/supabase/server'
 import { isSupabaseConfigured } from '@/lib/supabase/config'
+import { hydrateProfilesMap } from '@/lib/supabase/queries'
 import { getAllCatalogListings } from '@/lib/dev-store'
 import { SAMPLE_LISTINGS } from '@/lib/sample-listings'
 import ListingCard from '@/components/listings/ListingCard'
@@ -81,7 +82,6 @@ async function getListings(filters: ListingFilters): Promise<{ data: Listing[]; 
       .from('listings')
       .select(`
         *,
-        profiles(user_id, display_name, avatar_url, campus, general_location, email_verified, phone_verified, completed_transactions_count),
         categories(id, name, slug),
         listing_images(id, listing_id, image_url, media_type, sort_order),
         listing_offers(id, listing_id, type, price, price_unit, deposit_amount, terms, is_active)
@@ -94,7 +94,15 @@ async function getListings(filters: ListingFilters): Promise<{ data: Listing[]; 
       return { data: filtered, total: filtered.length }
     }
 
-    const dbListings = (data as Listing[]) || []
+    let dbListings = (data as Listing[]) || []
+    if (dbListings.length > 0) {
+      const profileMap = await hydrateProfilesMap(
+        supabase,
+        dbListings.map((l) => l.owner_id)
+      )
+      dbListings = dbListings.map((l) => ({ ...l, profiles: profileMap[l.owner_id] }))
+    }
+
     const combined = dbListings.length > 0 ? dbListings : SAMPLE_LISTINGS
     const filtered = applyFiltersAndSort(combined, filters)
     return { data: filtered, total: filtered.length }

@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { isSupabaseConfigured } from '@/lib/supabase/config'
 import { createRouteSupabase } from '@/lib/supabase/auth-helpers'
+import { isValidUuid } from '@/lib/supabase/queries'
 import { getDevUser, isDevWishlisted, toggleDevWishlist } from '@/lib/dev-store'
 
 export async function GET(
@@ -18,6 +19,10 @@ export async function GET(
   const supabase = await createRouteSupabase()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ saved: false, authenticated: false })
+
+  if (!isValidUuid(listingId)) {
+    return NextResponse.json({ saved: false, authenticated: true })
+  }
 
   const { data } = await supabase
     .from('wishlist')
@@ -45,6 +50,10 @@ export async function DELETE(
   const supabase = await createRouteSupabase()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
+  if (!isValidUuid(listingId)) {
+    return NextResponse.json({ success: true })
+  }
 
   const { error } = await supabase
     .from('wishlist')

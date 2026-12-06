@@ -2,8 +2,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { isSupabaseConfigured } from '@/lib/supabase/config'
 import { createRouteSupabase } from '@/lib/supabase/auth-helpers'
+import { ensureUserProfile, hydrateProfilesMap, isValidUuid } from '@/lib/supabase/queries'
 import { createDevReport, getDevReports, getDevUser } from '@/lib/dev-store'
-import type { ReportCategory, ReportTargetType } from '@/lib/types'
+import type { Report, ReportCategory, ReportTargetType } from '@/lib/types'
 
 const VALID_CATEGORIES = new Set<ReportCategory>([
   'ITEM_MISMATCH',
@@ -29,11 +30,19 @@ export async function GET() {
 
   const { data, error } = await supabase
     .from('reports')
-    .select('*, reporter:profiles!reports_reporter_id_fkey(user_id, display_name)')
+    .select('*')
     .order('created_at', { ascending: false })
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json({ data: data || [] })
+
+  const rows = (data as Report[]) || []
+  const profileMap = await hydrateProfilesMap(
+    supabase,
+    rows.map((r) => r.reporter_id)
+  )
+  const hydrated = rows.map((r) => ({ ...r, reporter: profileMap[r.reporter_id] }))
+
+  return NextResponse.json({ data: hydrated })
 }
 
 export async function POST(request: NextRequest) {
@@ -59,7 +68,7 @@ export async function POST(request: NextRequest) {
 
   if (!isSupabaseConfigured()) {
     const devUser = await getDevUser()
-    if (!devUser) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!devUser) return NextResponse.json({ error: 'Unauthorized. Please sign in first.' }, { status: 401 })
     const result = createDevReport(devUser, {
       target_type: target_type as ReportTargetType,
       target_id,
@@ -74,9 +83,23 @@ export async function POST(request: NextRequest) {
 
   const supabase = await createRouteSupabase()
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!user) return NextResponse.json({ error: 'Unauthorized. Please sign in first.' }, { status: 401 })
 
-  const resolvedTxId = transaction_id || (target_type === 'transaction' ? target_id : null)
+  await ensureUserProfile(supabase, user)
+
+  if (!isValidUuid(target_id)) {
+    return NextResponse.json(
+      { error: 'Please select a valid transaction, listing, or user ID (UUID) to report.' },
+      { status: 400 }
+    )
+  }
+
+  const resolvedTxId =
+    transaction_id && isValidUuid(transaction_id)
+      ? transaction_id
+      : target_type === 'transaction'
+        ? target_id
+        : null
 
   const { data, error } = await supabase
     .from('reports')

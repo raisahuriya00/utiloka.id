@@ -101,37 +101,44 @@ function RequestForm({ params }: Props) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (loading) return
     setError('')
     setLoading(true)
 
-    const body: Record<string, unknown> = {
-      offer_id: offerId,
-      note: form.note,
-      handover_method: form.handover_method,
-      handover_location: form.handover_location,
-      handover_time: form.handover_time,
-    }
-    if (form.handover_method === 'DELIVERY') {
-      body.courier_name = form.courier_name
-      body.delivery_fee = form.delivery_fee ? Number(form.delivery_fee) : 0
-    }
-    if (offerType !== 'BUY') {
-      body.start_date = form.start_date
-      body.end_date = form.end_date
-    }
+    try {
+      const body: Record<string, unknown> = {
+        offer_id: offerId,
+        note: form.note,
+        handover_method: form.handover_method,
+        handover_location: form.handover_location,
+        handover_time: form.handover_time,
+      }
+      if (form.handover_method === 'DELIVERY') {
+        body.courier_name = form.courier_name
+        body.delivery_fee = form.delivery_fee ? Number(form.delivery_fee) : 0
+      }
+      if (offerType !== 'BUY') {
+        body.start_date = form.start_date
+        body.end_date = form.end_date
+      }
 
-    const res = await fetch('/api/transactions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
-    const json = await res.json()
-    if (!res.ok) {
-      setError(json.error || 'Failed to submit request.')
-    } else {
+      const res = await fetch('/api/transactions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok || !json?.data?.id) {
+        setError(json.error || 'Failed to submit request. Please try again.')
+        setLoading(false)
+        return
+      }
       router.push(`/transactions/${json.data.id}`)
+      router.refresh()
+    } catch {
+      setError('Network error while submitting request. Please try again.')
+      setLoading(false)
     }
-    setLoading(false)
   }
 
   if (!offer) {

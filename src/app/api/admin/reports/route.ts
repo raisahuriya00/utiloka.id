@@ -2,8 +2,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { isSupabaseConfigured } from '@/lib/supabase/config'
 import { createRouteSupabase } from '@/lib/supabase/auth-helpers'
+import { hydrateProfilesMap } from '@/lib/supabase/queries'
 import { getDevReports, getDevUser, updateDevReport } from '@/lib/dev-store'
-import type { ReportStatus } from '@/lib/types'
+import type { Report, ReportStatus } from '@/lib/types'
 
 export async function GET(_request: NextRequest) {
   if (!isSupabaseConfigured()) {
@@ -22,11 +23,19 @@ export async function GET(_request: NextRequest) {
 
   const { data, error } = await supabase
     .from('reports')
-    .select('*, reporter:profiles!reports_reporter_id_fkey(user_id, display_name)')
+    .select('*')
     .order('created_at', { ascending: false })
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json({ data: data || [] })
+
+  const rows = (data as Report[]) || []
+  const profileMap = await hydrateProfilesMap(
+    supabase,
+    rows.map((r) => r.reporter_id)
+  )
+  const hydrated = rows.map((r) => ({ ...r, reporter: profileMap[r.reporter_id] }))
+
+  return NextResponse.json({ data: hydrated })
 }
 
 export async function PATCH(request: NextRequest) {

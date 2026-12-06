@@ -2,13 +2,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { isSupabaseConfigured } from '@/lib/supabase/config'
 import { createRouteSupabase } from '@/lib/supabase/auth-helpers'
+import { ensureUserProfile, hydrateProfilesMap, isValidUuid } from '@/lib/supabase/queries'
 import { createDevTransaction, getDevTransactionsForUser, getDevUser } from '@/lib/dev-store'
 import {
   buildAgreementSnapshot,
   computeOfferTotalAmount,
   getExpectedPayments,
 } from '@/lib/transaction-rules'
-import type { HandoverMethod, Listing, ListingOffer, Profile } from '@/lib/types'
+import type { HandoverMethod, Listing, ListingOffer, Profile, Transaction } from '@/lib/types'
 
 export async function GET(_request: NextRequest) {
   if (!isSupabaseConfigured()) {
@@ -30,15 +31,25 @@ export async function GET(_request: NextRequest) {
         listings(id, title, general_location,
           listing_images(image_url, media_type, sort_order)
         )
-      ),
-      requester:profiles!transactions_requester_id_fkey(user_id, display_name, avatar_url, campus, email_verified, phone_verified),
-      owner:profiles!transactions_owner_id_fkey(user_id, display_name, avatar_url, campus, email_verified, phone_verified)
+      )
     `)
     .or(`requester_id.eq.${user.id},owner_id.eq.${user.id}`)
     .order('created_at', { ascending: false })
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json({ data: data || [] })
+
+  const rows = (data as Transaction[]) || []
+  const profileMap = await hydrateProfilesMap(
+    supabase,
+    rows.flatMap((t) => [t.requester_id, t.owner_id])
+  )
+  const hydrated = rows.map((t) => ({
+    ...t,
+    requester: profileMap[t.requester_id],
+    owner: profileMap[t.owner_id],
+  }))
+
+  return NextResponse.json({ data: hydrated })
 }
 
 export async function POST(request: NextRequest) {
@@ -80,13 +91,22 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ data: result.data }, { status: 201 })
   }
 
+  if (!isValidUuid(offer_id)) {
+    return NextResponse.json(
+      { error: 'This demo sample item is for preview only. Please request a real published listing.' },
+      { status: 400 }
+    )
+  }
+
   const supabase = await createRouteSupabase()
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!user) return NextResponse.json({ error: 'Unauthorized. Please sign in first.' }, { status: 401 })
+
+  await ensureUserProfile(supabase, user)
 
   const { data: offerRow, error: offerError } = await supabase
     .from('listing_offers')
-    .select('*, listings(*, profiles(*))')
+    .select('*, listings(*)')
     .eq('id', offer_id)
     .eq('is_active', true)
     .single()
@@ -116,7 +136,16 @@ export async function POST(request: NextRequest) {
       .from('transactions')
       .select('id')
       .eq('offer_id', offer_id)
-      .in('status', ['ACCEPTED', 'AGREEMENT_PENDING', 'PAYMENT_PENDING', 'HANDOVER_PENDING', 'SHIPPING_PENDING', 'HANDOVER_CONFIRMED', 'ACTIVE', 'RETURN_PENDING'])
+      .in('status', [
+        'ACCEPTED',
+        'AGREEMENT_PENDING',
+        'PAYMENT_PENDING',
+        'HANDOVER_PENDING',
+        'SHIPPING_PENDING',
+        'HANDOVER_CONFIRMED',
+        'ACTIVE',
+        'RETURN_PENDING',
+      ])
       .lte('start_date', end_date)
       .gte('end_date', start_date)
 
@@ -134,16 +163,9 @@ export async function POST(request: NextRequest) {
   const total_amount = computeOfferTotalAmount(offer, start_date, end_date)
   const agreedLocation = (handover_location || '').trim() || listing.general_location
 
-  const { data: requesterProfile } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('user_id', user.id)
-    .single()
-  const { data: ownerProfile } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('user_id', listing.owner_id)
-    .single()
+  const profileMap = await hydrateProfilesMap(supabase, [user.id, listing.owner_id])
+  const requesterProfile = profileMap[user.id]
+  const ownerProfile = profileMap[listing.owner_id]
 
   const { data: transaction, error: txError } = await supabase
     .from('transactions')
@@ -169,7 +191,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: txError?.message || 'Failed to create transaction' }, { status: 500 })
   }
 
-  // Immutable Agreement Snapshot
   const snapshot = buildAgreementSnapshot({
     listing,
     offer,
@@ -190,7 +211,6 @@ export async function POST(request: NextRequest) {
     snapshot,
   })
 
-  // Applicable Payment Records
   const expectedPayments = getExpectedPayments({
     offerType: offer.type,
     totalItemAmount: total_amount,
@@ -211,7 +231,6 @@ export async function POST(request: NextRequest) {
     )
   }
 
-  // Initial Shipment / Handover Record
   await supabase.from('transaction_shipments').insert({
     transaction_id: transaction.id,
     handover_method: normalizedMethod,
