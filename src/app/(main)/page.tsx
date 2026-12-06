@@ -13,7 +13,6 @@ import {
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { isSupabaseConfigured } from '@/lib/supabase/config'
-import { hydrateProfilesMap } from '@/lib/supabase/queries'
 import { getAllCatalogListings } from '@/lib/dev-store'
 import Button from '@/components/ui/Button'
 import ListingCard from '@/components/listings/ListingCard'
@@ -33,6 +32,7 @@ async function getHomepageListings(): Promise<Listing[]> {
       .from('listings')
       .select(`
         *,
+        profiles(user_id, display_name, avatar_url, campus, general_location, email_verified, phone_verified, completed_transactions_count),
         categories(id, name, slug),
         listing_images(id, listing_id, image_url, media_type, sort_order),
         listing_offers(id, listing_id, type, price, price_unit, deposit_amount, terms, is_active)
@@ -40,16 +40,8 @@ async function getHomepageListings(): Promise<Listing[]> {
       .eq('status', 'PUBLISHED')
       .order('created_at', { ascending: false })
       .limit(24)
-    let rows = (data as Listing[]) || []
-    if (rows.length > 0) {
-      const profileMap = await hydrateProfilesMap(
-        supabase,
-        rows.map((l) => l.owner_id)
-      )
-      rows = rows.map((l) => ({ ...l, profiles: profileMap[l.owner_id] }))
-      return rows
-    }
-    return getAllCatalogListings()
+    const rows = (data as Listing[]) || []
+    return rows.length > 0 ? rows : getAllCatalogListings()
   } catch {
     return getAllCatalogListings()
   }

@@ -1,10 +1,8 @@
 // src/app/api/wishlist/[listingId]/route.ts
 import { NextRequest, NextResponse } from 'next/server'
-import { isServerlessMissingSupabase, isSupabaseConfigured, serverlessDbUnavailableResponse } from '@/lib/supabase/config'
+import { isSupabaseConfigured } from '@/lib/supabase/config'
 import { createRouteSupabase } from '@/lib/supabase/auth-helpers'
-import { isValidUuid } from '@/lib/supabase/queries'
 import { getDevUser, isDevWishlisted, toggleDevWishlist } from '@/lib/dev-store'
-import { logSubmissionDiag } from '@/lib/diag-log'
 
 export async function GET(
   _request: NextRequest,
@@ -21,10 +19,6 @@ export async function GET(
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ saved: false, authenticated: false })
 
-  if (!isValidUuid(listingId)) {
-    return NextResponse.json({ saved: false, authenticated: true })
-  }
-
   const { data } = await supabase
     .from('wishlist')
     .select('listing_id')
@@ -39,11 +33,6 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ listingId: string }> }
 ) {
-  if (isServerlessMissingSupabase()) {
-    logSubmissionDiag({ feature: 'WISHLIST_REMOVE', result: 'error', error: 'SUPABASE_NOT_CONFIGURED on Vercel' })
-    return serverlessDbUnavailableResponse()
-  }
-
   const { listingId } = await params
 
   if (!isSupabaseConfigured()) {
@@ -56,10 +45,6 @@ export async function DELETE(
   const supabase = await createRouteSupabase()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-
-  if (!isValidUuid(listingId)) {
-    return NextResponse.json({ success: true })
-  }
 
   const { error } = await supabase
     .from('wishlist')

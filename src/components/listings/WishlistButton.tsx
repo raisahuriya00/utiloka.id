@@ -11,16 +11,14 @@ interface WishlistButtonProps {
 
 export default function WishlistButton({ listingId, size = 'sm' }: WishlistButtonProps) {
   const [isSaved, setIsSaved] = useState(false)
-  const [authenticated, setAuthenticated] = useState<boolean | null>(null)
+  const [authenticated, setAuthenticated] = useState(false)
   const [loading, setLoading] = useState(false)
 
   useEffect(() => {
     let active = true
     const checkWishlist = async () => {
       try {
-        const res = await fetch(`/api/wishlist/${encodeURIComponent(listingId)}`, {
-          cache: 'no-store',
-        })
+        const res = await fetch(`/api/wishlist/${encodeURIComponent(listingId)}`)
         if (!res.ok) return
         const json = await res.json()
         if (active) {
@@ -28,7 +26,7 @@ export default function WishlistButton({ listingId, size = 'sm' }: WishlistButto
           setIsSaved(Boolean(json.saved))
         }
       } catch {
-        // ignore network hiccup
+        // ignore
       }
     }
     checkWishlist()
@@ -41,55 +39,26 @@ export default function WishlistButton({ listingId, size = 'sm' }: WishlistButto
     e.preventDefault()
     e.stopPropagation()
 
-    if (loading) return
-
-    if (authenticated === false) {
+    if (!authenticated) {
       window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname)}`
       return
     }
 
-    const previousState = isSaved
-    const nextState = !previousState
-
-    // Immediate visual feedback
-    setIsSaved(nextState)
     setLoading(true)
-
     try {
-      if (previousState) {
+      if (isSaved) {
         const res = await fetch(`/api/wishlist/${encodeURIComponent(listingId)}`, {
           method: 'DELETE',
         })
-        if (res.status === 401) {
-          setIsSaved(previousState)
-          window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname)}`
-          return
-        }
-        if (!res.ok) {
-          const errJson = await res.json().catch(() => ({}))
-          setIsSaved(previousState)
-          alert(errJson.error || 'Could not remove item from wishlist.')
-        }
+        if (res.ok) setIsSaved(false)
       } else {
         const res = await fetch('/api/wishlist', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ listing_id: listingId }),
         })
-        if (res.status === 401) {
-          setIsSaved(previousState)
-          window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname)}`
-          return
-        }
-        if (!res.ok) {
-          const errJson = await res.json().catch(() => ({}))
-          setIsSaved(previousState)
-          alert(errJson.error || 'Could not save item to wishlist.')
-        }
+        if (res.ok) setIsSaved(true)
       }
-    } catch {
-      setIsSaved(previousState)
-      alert('Network error updating wishlist. Please try again.')
     } finally {
       setLoading(false)
     }
@@ -101,11 +70,10 @@ export default function WishlistButton({ listingId, size = 'sm' }: WishlistButto
       onClick={toggle}
       disabled={loading}
       aria-label={isSaved ? 'Remove from wishlist' : 'Save to wishlist'}
-      aria-pressed={isSaved}
       className={cn(
-        'rounded-lg bg-white/90 border border-[#E5DDD0] transition-colors hover:border-[#252A36] cursor-pointer',
+        'rounded-lg bg-white/90 border border-[#E5DDD0] transition-colors hover:border-[#252A36]',
         size === 'sm' ? 'p-1.5' : 'p-2',
-        loading && 'opacity-60 cursor-wait'
+        loading && 'opacity-50 cursor-not-allowed'
       )}
       title={isSaved ? 'Remove from wishlist' : 'Save to wishlist'}
     >

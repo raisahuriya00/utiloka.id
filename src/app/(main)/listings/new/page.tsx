@@ -149,58 +149,51 @@ export default function NewListingPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (loading) return
     if (!validate()) return
     setLoading(true)
     setSubmitError('')
 
-    try {
-      let category_id: string | null = null
-      if (!isDevMode) {
-        const { data: cats } = await supabase.from('categories').select('id, slug').eq('slug', form.category)
-        category_id = cats?.[0]?.id || null
-      }
+    let category_id: string | null = null
+    if (!isDevMode) {
+      const { data: cats } = await supabase.from('categories').select('id, slug').eq('slug', form.category)
+      category_id = cats?.[0]?.id || null
+    }
 
-      const body = {
-        title: form.title.trim(),
-        description: form.description.trim(),
-        category_id,
-        category_slug: form.category,
-        condition: form.condition,
-        damage_notes: form.damage_notes.trim() || null,
-        included_accessories: form.included_accessories.trim() || null,
-        general_location: form.general_location.trim(),
-        offers: offers.map((o) => ({
-          type: o.type,
-          price: o.type === 'BORROW' ? null : o.price ? parseFloat(o.price) : null,
-          price_unit: o.type === 'RENT' ? o.price_unit : null,
-          deposit_amount: o.deposit_amount ? parseFloat(o.deposit_amount) : null,
-          availability_note: o.availability_note || null,
-          terms: o.terms || null,
-        })),
-        media,
-        imageUrls: media.filter((m) => m.media_type === 'image').map((m) => m.url),
-      }
+    const body = {
+      title: form.title.trim(),
+      description: form.description.trim(),
+      category_id,
+      category_slug: form.category,
+      condition: form.condition,
+      damage_notes: form.damage_notes.trim() || null,
+      included_accessories: form.included_accessories.trim() || null,
+      general_location: form.general_location.trim(),
+      offers: offers.map((o) => ({
+        type: o.type,
+        price: o.type === 'BORROW' ? null : o.price ? parseFloat(o.price) : null,
+        price_unit: o.type === 'RENT' ? o.price_unit : null,
+        deposit_amount: o.deposit_amount ? parseFloat(o.deposit_amount) : null,
+        availability_note: o.availability_note || null,
+        terms: o.terms || null,
+      })),
+      media,
+      imageUrls: media.filter((m) => m.media_type === 'image').map((m) => m.url),
+    }
 
-      const res = await fetch('/api/listings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-      const json = await res.json().catch(() => ({}))
+    const res = await fetch('/api/listings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const json = await res.json()
 
-      if (!res.ok || !json?.data?.id) {
-        setSubmitError(json.error || 'Failed to create listing. Please try again.')
-        setLoading(false)
-        return
-      }
-
+    if (!res.ok) {
+      setSubmitError(json.error || 'Failed to create listing.')
+    } else {
       router.push(`/listings/${json.data.id}`)
       router.refresh()
-    } catch {
-      setSubmitError('Network error while publishing listing. Please try again.')
-      setLoading(false)
     }
+    setLoading(false)
   }
 
   if (!authChecked) {

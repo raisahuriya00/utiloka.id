@@ -4,7 +4,6 @@ import Link from 'next/link'
 import { Heart } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { isSupabaseConfigured } from '@/lib/supabase/config'
-import { hydrateProfilesMap } from '@/lib/supabase/queries'
 import { getDevUser, getDevWishlist } from '@/lib/dev-store'
 import ListingCard from '@/components/listings/ListingCard'
 import Button from '@/components/ui/Button'
@@ -32,6 +31,7 @@ export default async function WishlistPage() {
         *,
         listings(
           *,
+          profiles(user_id, display_name, avatar_url, general_location, email_verified, phone_verified, completed_transactions_count),
           categories(id, name, slug),
           listing_images(id, listing_id, image_url, media_type, sort_order),
           listing_offers(id, listing_id, type, price, price_unit, is_active)
@@ -40,15 +40,9 @@ export default async function WishlistPage() {
       .eq('user_id', user.id)
       .order('created_at', { ascending: false })
 
-    const rawListings = (items || [])
+    listings = (items || [])
       .map((item: any) => item.listings)
       .filter((l: Listing | null) => l && l.status === 'PUBLISHED') as Listing[]
-
-    const profileMap = await hydrateProfilesMap(
-      supabase,
-      rawListings.map((l) => l.owner_id)
-    )
-    listings = rawListings.map((l) => ({ ...l, profiles: profileMap[l.owner_id] }))
   }
 
   return (

@@ -5,7 +5,6 @@ import Link from 'next/link'
 import { ChevronLeft, ShieldCheck, AlertTriangle } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { isSupabaseConfigured } from '@/lib/supabase/config'
-import { hydrateProfilesMap, isValidUuid } from '@/lib/supabase/queries'
 import { getDevTransactionById, getDevUser } from '@/lib/dev-store'
 import { Card } from '@/components/ui/Card'
 import { TransactionTypeBadge } from '@/components/ui/Badge'
@@ -59,8 +58,6 @@ export default async function TransactionDetailPage({ params }: Props) {
       .single()
     isAdmin = myProfile?.role === 'admin'
 
-    if (!isValidUuid(id)) notFound()
-
     const { data, error } = await supabase
       .from('transactions')
       .select(`
@@ -70,7 +67,9 @@ export default async function TransactionDetailPage({ params }: Props) {
           listings(id, title, general_location,
             listing_images(image_url, media_type, sort_order)
           )
-        )
+        ),
+        requester:profiles!transactions_requester_id_fkey(user_id, display_name, avatar_url, campus, email_verified, phone_verified),
+        owner:profiles!transactions_owner_id_fkey(user_id, display_name, avatar_url, campus, email_verified, phone_verified)
       `)
       .eq('id', id)
       .single()
@@ -79,29 +78,18 @@ export default async function TransactionDetailPage({ params }: Props) {
     tx = data as Transaction
 
     const [evtsRes, agrRes, payRes, evdRes, shpRes, revRes] = await Promise.all([
-      supabase.from('transaction_events').select('*').eq('transaction_id', id).order('created_at', { ascending: true }),
+      supabase.from('transaction_events').select('*, profiles(user_id, display_name)').eq('transaction_id', id).order('created_at', { ascending: true }),
       supabase.from('transaction_agreements').select('*').eq('transaction_id', id).maybeSingle(),
       supabase.from('transaction_payments').select('*').eq('transaction_id', id).order('created_at', { ascending: true }),
-      supabase.from('transaction_evidence').select('*').eq('transaction_id', id).order('created_at', { ascending: true }),
+      supabase.from('transaction_evidence').select('*, profiles(user_id, display_name)').eq('transaction_id', id).order('created_at', { ascending: true }),
       supabase.from('transaction_shipments').select('*').eq('transaction_id', id).maybeSingle(),
       supabase.from('reviews').select('id').eq('transaction_id', id).eq('reviewer_id', user.id).maybeSingle(),
     ])
 
-    const rawEvents = (evtsRes.data as TransactionEvent[]) || []
-    const rawEvidence = (evdRes.data as TransactionEvidence[]) || []
-    const profileMap = await hydrateProfilesMap(supabase, [
-      tx.requester_id,
-      tx.owner_id,
-      ...rawEvents.map((e) => e.actor_id),
-      ...rawEvidence.map((e) => e.actor_id),
-    ])
-
-    tx.requester = profileMap[tx.requester_id]
-    tx.owner = profileMap[tx.owner_id]
-    events = rawEvents.map((e) => ({ ...e, profiles: profileMap[e.actor_id] }))
-    evidence = rawEvidence.map((e) => ({ ...e, profiles: profileMap[e.actor_id] }))
+    events = (evtsRes.data as TransactionEvent[]) || []
     agreement = (agrRes.data as TransactionAgreement) || null
     payments = (payRes.data as TransactionPayment[]) || []
+    evidence = (evdRes.data as TransactionEvidence[]) || []
     shipment = (shpRes.data as TransactionShipment) || null
     existingReview = Boolean(revRes.data)
   } else {

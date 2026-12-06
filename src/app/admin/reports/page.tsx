@@ -2,7 +2,6 @@
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
 import { isSupabaseConfigured } from '@/lib/supabase/config'
-import { hydrateProfilesMap } from '@/lib/supabase/queries'
 import { getDevReports } from '@/lib/dev-store'
 import { Card } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/Badge'
@@ -22,14 +21,9 @@ export default async function AdminReportsPage() {
     const supabase = await createClient()
     const { data } = await supabase
       .from('reports')
-      .select('*')
+      .select('*, reporter:profiles!reports_reporter_id_fkey(user_id, display_name)')
       .order('created_at', { ascending: false })
-    const raw = (data as Report[]) || []
-    const profileMap = await hydrateProfilesMap(
-      supabase,
-      raw.map((r) => r.reporter_id)
-    )
-    reports = raw.map((r) => ({ ...r, reporter: profileMap[r.reporter_id] }))
+    reports = (data as Report[]) || []
   }
 
   const statusBadge: Record<ReportStatus, 'error' | 'warning' | 'default' | 'success'> = {

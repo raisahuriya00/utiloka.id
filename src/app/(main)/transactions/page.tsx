@@ -4,7 +4,6 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { createClient } from '@/lib/supabase/server'
 import { isSupabaseConfigured } from '@/lib/supabase/config'
-import { hydrateProfilesMap } from '@/lib/supabase/queries'
 import { getDevTransactionsForUser, getDevUser } from '@/lib/dev-store'
 import { Card } from '@/components/ui/Card'
 import { TransactionTypeBadge } from '@/components/ui/Badge'
@@ -33,21 +32,13 @@ export default async function TransactionsPage() {
           listings(id, title, general_location,
             listing_images(image_url, media_type, sort_order)
           )
-        )
+        ),
+        requester:profiles!transactions_requester_id_fkey(user_id, display_name, avatar_url),
+        owner:profiles!transactions_owner_id_fkey(user_id, display_name, avatar_url)
       `)
       .or(`requester_id.eq.${user.id},owner_id.eq.${user.id}`)
       .order('created_at', { ascending: false })
-
-    const raw = data || []
-    const profileMap = await hydrateProfilesMap(
-      supabase,
-      raw.flatMap((t: any) => [t.requester_id, t.owner_id])
-    )
-    transactions = raw.map((t: any) => ({
-      ...t,
-      requester: profileMap[t.requester_id],
-      owner: profileMap[t.owner_id],
-    }))
+    transactions = data || []
   } else {
     const devUser = await getDevUser()
     if (!devUser) redirect('/login?redirect=/transactions')

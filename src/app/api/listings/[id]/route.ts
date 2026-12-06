@@ -2,9 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { isSupabaseConfigured } from '@/lib/supabase/config'
 import { createRouteSupabase } from '@/lib/supabase/auth-helpers'
-import { hydrateProfilesMap, isValidUuid } from '@/lib/supabase/queries'
 import { deleteDevListing, getDevListingById, getDevUser, updateDevListing } from '@/lib/dev-store'
-import type { Listing } from '@/lib/types'
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -15,17 +13,12 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ data: item })
   }
 
-  if (!isValidUuid(id)) {
-    const demoItem = getDevListingById(id)
-    if (!demoItem) return NextResponse.json({ error: 'Listing not found' }, { status: 404 })
-    return NextResponse.json({ data: demoItem })
-  }
-
   const supabase = await createRouteSupabase()
   const { data, error } = await supabase
     .from('listings')
     .select(`
       *,
+      profiles(user_id, display_name, avatar_url, bio, campus, general_location, email_verified, phone_verified, completed_transactions_count, created_at),
       categories(id, name, slug, icon),
       listing_images(id, listing_id, image_url, media_type, sort_order),
       listing_offers(id, listing_id, type, price, price_unit, deposit_amount, availability_note, terms, is_active)
@@ -34,12 +27,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     .single()
 
   if (error || !data) return NextResponse.json({ error: 'Listing not found' }, { status: 404 })
-
-  const listing = data as Listing
-  const profileMap = await hydrateProfilesMap(supabase, [listing.owner_id])
-  listing.profiles = profileMap[listing.owner_id]
-
-  return NextResponse.json({ data: listing })
+  return NextResponse.json({ data })
 }
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -91,10 +79,6 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   for (const key of allowed) {
     if (body[key] !== undefined) updates[key] = body[key]
   }
-  if (!updates.category_id && body.category_slug) {
-    const { data: cat } = await supabase.from('categories').select('id').eq('slug', body.category_slug).maybeSingle()
-    if (cat?.id) updates.category_id = cat.id
-  }
 
   const { data, error } = await supabase.from('listings').update(updates).eq('id', id).select().single()
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
@@ -114,6 +98,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   }
 
   if (Array.isArray(body.offers) && body.offers.length > 0) {
+    // Soft-deactivate old offers that might be referenced by historical transactions, then insert active offers
     await supabase.from('listing_offers').update({ is_active: false }).eq('listing_id', id)
     await supabase.from('listing_offers').insert(
       body.offers.map((o: any) => ({

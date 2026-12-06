@@ -3,10 +3,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import fs from 'fs'
 import path from 'path'
-import { isServerlessMissingSupabase, isSupabaseConfigured, serverlessDbUnavailableResponse } from '@/lib/supabase/config'
+import { isSupabaseConfigured } from '@/lib/supabase/config'
 import { createRouteSupabase } from '@/lib/supabase/auth-helpers'
 import { getDevTransactionById, getDevUser, resolveUploadDir } from '@/lib/dev-store'
-import { logSubmissionDiag } from '@/lib/diag-log'
 
 const ALLOWED_BUCKETS = new Set([
   'listing-images',
@@ -34,11 +33,6 @@ function sanitizeExt(filename: string, mime: string): string {
 }
 
 export async function POST(request: NextRequest) {
-  if (isServerlessMissingSupabase()) {
-    logSubmissionDiag({ feature: 'MEDIA_UPLOAD', result: 'error', error: 'SUPABASE_NOT_CONFIGURED on Vercel' })
-    return serverlessDbUnavailableResponse()
-  }
-
   try {
     const formData = await request.formData()
     const file = formData.get('file') as File | null

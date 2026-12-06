@@ -1,6 +1,6 @@
 'use client'
 // src/app/(main)/report/page.tsx
-import { Suspense, useState, useEffect } from 'react'
+import { Suspense, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { ChevronLeft, ShieldAlert, CheckCircle2 } from 'lucide-react'
@@ -32,36 +32,12 @@ function ReportForm() {
   const [category, setCategory] = useState<ReportCategory>(initialCategory)
   const [reason, setReason] = useState('')
   const [evidence, setEvidence] = useState<EvidenceMediaItem[]>([])
-  const [userTransactions, setUserTransactions] = useState<Array<{ id: string; label: string }>>([])
   const [loading, setLoading] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [error, setError] = useState('')
 
-  useEffect(() => {
-    const loadTxOptions = async () => {
-      try {
-        const res = await fetch('/api/transactions')
-        if (!res.ok) return
-        const json = await res.json()
-        const opts = (json.data || []).map((t: any) => ({
-          id: t.id,
-          label: `${t.listing_offers?.listings?.title || 'Transaction'} (#${String(t.id).slice(-6)} · ${t.status})`,
-        }))
-        setUserTransactions(opts)
-        if (!initialId && opts.length > 0 && targetType === 'transaction') {
-          setTargetId(opts[0].id)
-          setTransactionId(opts[0].id)
-        }
-      } catch {
-        // ignore if unauthenticated
-      }
-    }
-    loadTxOptions()
-  }, [])
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (loading) return
     if (!targetId.trim() || !reason.trim()) {
       setError('Reference ID and detailed explanation are required.')
       return
@@ -69,32 +45,25 @@ function ReportForm() {
     setLoading(true)
     setError('')
 
-    try {
-      const res = await fetch('/api/reports', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          target_type: targetType,
-          target_id: targetId.trim(),
-          transaction_id: transactionId.trim() || null,
-          category,
-          reason: reason.trim(),
-          evidence_urls: evidence,
-        }),
-      })
-      const json = await res.json().catch(() => ({}))
-      if (!res.ok || !json?.data?.id) {
-        setError(json.error || 'Failed to submit report. Please sign in and verify the target ID.')
-        setLoading(false)
-        return
-      }
+    const res = await fetch('/api/reports', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        target_type: targetType,
+        target_id: targetId.trim(),
+        transaction_id: transactionId.trim() || null,
+        category,
+        reason: reason.trim(),
+        evidence_urls: evidence,
+      }),
+    })
+    const json = await res.json()
+    if (!res.ok) {
+      setError(json.error || 'Failed to submit report.')
+    } else {
       setSubmitted(true)
-      router.refresh()
-    } catch {
-      setError('Network error submitting report. Please try again.')
-    } finally {
-      setLoading(false)
     }
+    setLoading(false)
   }
 
   if (submitted) {
@@ -103,11 +72,11 @@ function ReportForm() {
         <CheckCircle2 className="h-10 w-10 text-emerald-700 mx-auto mb-3" />
         <h2 className="font-heading font-bold text-xl text-[#252A36] mb-2">Report Recorded</h2>
         <p className="text-sm text-[#5E6472] mb-6">
-          Your report and supporting evidence have been saved. Moderators review evidence from both sides before recording a resolution.
+          Your report and supporting evidence have been logged. Moderators review available evidence from both sides before recording a resolution.
         </p>
         <div className="flex gap-3">
           <Link href="/disputes" className="flex-1">
-            <Button className="w-full">View Report History</Button>
+            <Button className="w-full">Open Dispute Center</Button>
           </Link>
           <Button variant="outline" onClick={() => router.back()} className="flex-1">
             Go Back
@@ -151,25 +120,13 @@ function ReportForm() {
           />
         </div>
 
-        {targetType === 'transaction' && userTransactions.length > 0 && !initialId ? (
-          <Select
-            label="Select Transaction"
-            value={targetId}
-            onChange={(e) => {
-              setTargetId(e.target.value)
-              setTransactionId(e.target.value)
-            }}
-            options={userTransactions.map((t) => ({ value: t.id, label: t.label }))}
-          />
-        ) : (
-          <Input
-            label="Target ID (Transaction, Listing, or User ID)"
-            value={targetId}
-            onChange={(e) => setTargetId(e.target.value)}
-            placeholder="Paste transaction, listing, or profile ID"
-            required
-          />
-        )}
+        <Input
+          label="Target ID (Transaction, Listing, or User ID)"
+          value={targetId}
+          onChange={(e) => setTargetId(e.target.value)}
+          placeholder="Paste transaction, listing, or profile ID"
+          required
+        />
 
         {targetType !== 'transaction' && (
           <Input

@@ -15,7 +15,6 @@ import {
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { isSupabaseConfigured } from '@/lib/supabase/config'
-import { hydrateProfilesMap, isValidUuid } from '@/lib/supabase/queries'
 import { getDevListingById, getDevProfileWithTrust, getDevUser } from '@/lib/dev-store'
 import { Badge, TransactionTypeBadge } from '@/components/ui/Badge'
 import Button from '@/components/ui/Button'
@@ -48,32 +47,29 @@ export default async function ListingDetailPage({ params }: Props) {
     } = await supabase.auth.getUser()
     currentUserId = user?.id || null
 
-    if (isValidUuid(id)) {
-      const { data } = await supabase
-        .from('listings')
-        .select(`
-          *,
-          categories ( id, name, slug ),
-          listing_images ( id, listing_id, image_url, media_type, sort_order ),
-          listing_offers ( * )
-        `)
-        .eq('id', id)
-        .single()
+    const { data } = await supabase
+      .from('listings')
+      .select(`
+        *,
+        profiles ( user_id, display_name, avatar_url, campus, bio, email_verified, phone_verified, completed_transactions_count, created_at ),
+        categories ( id, name, slug ),
+        listing_images ( id, listing_id, image_url, media_type, sort_order ),
+        listing_offers ( * )
+      `)
+      .eq('id', id)
+      .single()
 
-      if (data) {
-        listing = data as Listing
-        const profileMap = await hydrateProfilesMap(supabase, [listing.owner_id])
-        listing.profiles = profileMap[listing.owner_id]
-
-        const { data: ownerReviews } = await supabase
-          .from('reviews')
-          .select('rating')
-          .eq('reviewee_id', listing.owner_id)
-        if (listing.profiles && ownerReviews && ownerReviews.length > 0) {
-          const avg = ownerReviews.reduce((s, r) => s + r.rating, 0) / ownerReviews.length
-          listing.profiles.avg_rating = Number(avg.toFixed(1))
-          listing.profiles.review_count = ownerReviews.length
-        }
+    if (data) {
+      listing = data as Listing
+      // Fetch owner reviews for rating summary
+      const { data: ownerReviews } = await supabase
+        .from('reviews')
+        .select('rating')
+        .eq('reviewee_id', listing.owner_id)
+      if (listing.profiles && ownerReviews && ownerReviews.length > 0) {
+        const avg = ownerReviews.reduce((s, r) => s + r.rating, 0) / ownerReviews.length
+        listing.profiles.avg_rating = Number(avg.toFixed(1))
+        listing.profiles.review_count = ownerReviews.length
       }
     }
   } else {
@@ -111,6 +107,7 @@ export default async function ListingDetailPage({ params }: Props) {
         </Link>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* LEFT: Gallery + Condition & Accessories + Description */}
           <div className="lg:col-span-7 space-y-5">
             <ListingMediaGallery title={listing.title} media={images} />
 
@@ -122,6 +119,7 @@ export default async function ListingDetailPage({ params }: Props) {
                 {listing.description}
               </p>
 
+              {/* Condition, Defects & Included Accessories */}
               <div className="mt-5 pt-5 border-t border-[#F0EAE0] grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="p-3.5 rounded-lg bg-[#F7F1E7] border border-[#E5DDD0]">
                   <p className="text-xs font-semibold text-[#252A36] flex items-center gap-1.5 mb-1">
@@ -146,6 +144,7 @@ export default async function ListingDetailPage({ params }: Props) {
             </Card>
           </div>
 
+          {/* RIGHT: Title, Offers, Owner Trust & Safety */}
           <div className="lg:col-span-5 space-y-4">
             <Card>
               <div className="flex items-start justify-between gap-3 mb-3">
@@ -174,6 +173,7 @@ export default async function ListingDetailPage({ params }: Props) {
               </div>
             </Card>
 
+            {/* Available Offers */}
             <Card>
               <h2 className="font-heading font-semibold text-base text-[#252A36] mb-3">
                 Transaction Options
@@ -257,6 +257,7 @@ export default async function ListingDetailPage({ params }: Props) {
               )}
             </Card>
 
+            {/* Owner Trust Card */}
             {listing.profiles && (
               <Card>
                 <div className="flex items-center justify-between mb-3">
@@ -322,6 +323,7 @@ export default async function ListingDetailPage({ params }: Props) {
               </Card>
             )}
 
+            {/* Report */}
             {user && !isOwner && (
               <div className="text-center pt-1">
                 <Link
